@@ -1,7 +1,10 @@
-import { users, type User } from '@/lib/data'
+'use client'
+
+import type { Server, UserProfile } from '@/lib/types'
+import { useUsers } from './store'
 import { UserAvatar } from './user-avatar'
 
-function Group({ title, members }: { title: string; members: User[] }) {
+function Group({ title, members }: { title: string; members: UserProfile[] }) {
   if (members.length === 0) return null
   return (
     <section className="mb-5" aria-label={title}>
@@ -28,14 +31,15 @@ function Group({ title, members }: { title: string; members: User[] }) {
   )
 }
 
-export function MemberList({ memberIds }: { memberIds: string[] }) {
-  const members = memberIds.map((id) => users[id])
-  const roled = members.filter((m) => m.role && m.status !== 'offline')
-  const online = members.filter((m) => !m.role && m.status !== 'offline')
-  const offline = members.filter((m) => m.status === 'offline')
+export function MemberList({ server }: { server: Server }) {
+  const users = useUsers(server.members)
+  const members = server.members.map((id) => users[id]).filter(Boolean)
+  const owner = members.filter((m) => m.id === server.ownerId)
+  const online = members.filter((m) => m.id !== server.ownerId && m.status !== 'offline')
+  const offline = members.filter((m) => m.id !== server.ownerId && m.status === 'offline')
   return (
     <aside className="hidden w-60 shrink-0 overflow-y-auto bg-sidebar px-2 py-5 lg:block" aria-label="Üyeler">
-      <Group title="Yetkililer" members={roled} />
+      <Group title="Kurucu" members={owner} />
       <Group title="Çevrimiçi" members={online} />
       <Group title="Çevrimdışı" members={offline} />
     </aside>

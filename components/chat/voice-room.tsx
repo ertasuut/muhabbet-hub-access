@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Headphones, HeadphoneOff, Mic, MicOff, PhoneOff, Video, VideoOff, Volume2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { ME_ID, users, type Channel } from '@/lib/data'
-import { useChat } from './store'
+import type { Channel, Server, UserProfile } from '@/lib/types'
+import { useChat, useUsers } from './store'
 import { UserAvatar } from './user-avatar'
 
 function SelfVideo({ enabled }: { enabled: boolean }) {
@@ -35,41 +35,26 @@ function SelfVideo({ enabled }: { enabled: boolean }) {
   return <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
 }
 
-function Tile({ userId, speaking, muted, camera }: { userId: string; speaking: boolean; muted: boolean; camera: boolean }) {
-  const user = users[userId]
+function Tile({ user, isMe, muted, camera }: { user?: UserProfile; isMe: boolean; muted: boolean; camera: boolean }) {
   return (
-    <li
-      className={cn(
-        'relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-panel ring-2 transition-shadow',
-        speaking ? 'ring-online' : 'ring-transparent',
-      )}
-    >
-      {userId === ME_ID && <SelfVideo enabled={camera} />}
-      <span className={cn('rounded-full', speaking && 'animate-pulse')}>
-        <UserAvatar user={user} size="xl" showStatus={false} />
-      </span>
+    <li className="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-panel">
+      {isMe && <SelfVideo enabled={camera} />}
+      <UserAvatar user={user} size="xl" showStatus={false} />
       <span className="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-md bg-background/80 px-2 py-1 text-xs font-medium backdrop-blur">
         {muted && <MicOff className="size-3.5 text-dnd" aria-label="Sessizde" />}
-        {user.name}
-        {userId === ME_ID && ' (Sen)'}
+        {user?.name ?? '...'}
+        {isMe && ' (Sen)'}
       </span>
     </li>
   )
 }
 
-export function VoiceRoom({ serverId, channel }: { serverId: string; channel: Channel }) {
-  const { voice, joinVoice, leaveVoice, toggleVoice } = useChat()
-  const joined = voice?.serverId === serverId && voice.channelId === channel.id
-  const participants = [...(channel.voiceMembers ?? []), ...(joined ? [ME_ID] : [])]
-  const [speaker, setSpeaker] = useState(0)
-
-  useEffect(() => {
-    const id = setInterval(() => setSpeaker((s) => s + 1), 2400)
-    return () => clearInterval(id)
-  }, [])
-
-  const others = channel.voiceMembers ?? []
-  const speakingId = others.length ? others[speaker % others.length] : null
+export function VoiceRoom({ server, channel }: { server: Server; channel: Channel }) {
+  const { me, voice, joinVoice, leaveVoice, toggleVoice } = useChat()
+  const users = useUsers(channel.voiceMembers)
+  const joined = voice?.serverId === server.id && voice.channelId === channel.id
+  const participants = channel.voiceMembers
+  const [joinError, setJoinError] = useState<string | null>(null)
 
   if (!joined) {
     return (
@@ -85,11 +70,19 @@ export function VoiceRoom({ serverId, channel }: { serverId: string; channel: Ch
         </div>
         <button
           type="button"
-          onClick={() => joinVoice(serverId, channel.id)}
+          onClick={() => {
+            setJoinError(null)
+            joinVoice(server, channel).catch(() => setJoinError('Odaya katılılamadı.'))
+          }}
           className="rounded-full bg-online px-6 py-2.5 font-semibold text-background hover:opacity-90"
         >
           Sese katıl
         </button>
+        {joinError && (
+          <p role="alert" className="text-sm text-dnd">
+            {joinError}
+          </p>
+        )}
       </div>
     )
   }
@@ -98,17 +91,14 @@ export function VoiceRoom({ serverId, channel }: { serverId: string; channel: Ch
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-rail">
-      <ul
-        className="grid flex-1 auto-rows-min content-center gap-3 overflow-y-auto p-4 sm:grid-cols-2"
-        aria-label="Katılımcılar"
-      >
+      <ul className="grid flex-1 auto-rows-min content-center gap-3 overflow-y-auto p-4 sm:grid-cols-2" aria-label="Katılımcılar">
         {participants.map((uid) => (
           <Tile
             key={uid}
-            userId={uid}
-            speaking={uid === speakingId}
-            muted={uid === ME_ID ? voice.muted : false}
-            camera={uid === ME_ID && voice.camera}
+            user={users[uid]}
+            isMe={uid === me.id}
+            muted={uid === me.id && voice.muted}
+            camera={uid === me.id && voice.camera}
           />
         ))}
       </ul>
@@ -140,12 +130,7 @@ export function VoiceRoom({ serverId, channel }: { serverId: string; channel: Ch
         >
           {voice.deafened ? <HeadphoneOff className="size-5" aria-hidden="true" /> : <Headphones className="size-5" aria-hidden="true" />}
         </button>
-        <button
-          type="button"
-          onClick={leaveVoice}
-          aria-label="Ayrıl"
-          className={cn(controlClass, 'bg-dnd text-white hover:opacity-90')}
-        >
+        <button type="button" onClick={leaveVoice} aria-label="Ayrıl" className={cn(controlClass, 'bg-dnd text-white hover:opacity-90')}>
           <PhoneOff className="size-5" aria-hidden="true" />
         </button>
       </div>

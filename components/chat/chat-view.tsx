@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { AtSign, Hash, PlusCircle, SendHorizontal, Smile, Trash2 } from 'lucide-react'
-import { ME_ID, users, type Message } from '@/lib/data'
-import { useChat } from './store'
+import { AtSign, Hash, Loader2, SendHorizontal, Trash2 } from 'lucide-react'
+import type { Message, UserProfile } from '@/lib/types'
+import { authErrorMessage } from '@/components/auth/auth-provider'
+import { useChat, useMessages, useUsers, type Conversation } from './store'
 import { UserAvatar } from './user-avatar'
 
 const timeFmt = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Istanbul' })
@@ -13,15 +14,17 @@ const GROUP_WINDOW = 5 * 60_000
 
 function MessageRow({
   message,
+  author,
   grouped,
+  mine,
   onDelete,
 }: {
   message: Message
+  author?: UserProfile
   grouped: boolean
+  mine: boolean
   onDelete: () => void
 }) {
-  const author = users[message.authorId]
-  const mine = message.authorId === ME_ID
   return (
     <li className={`group relative flex gap-4 px-4 hover:bg-foreground/[0.03] ${grouped ? 'py-0.5' : 'mt-4 py-0.5'}`}>
       <div className="w-10 shrink-0">
@@ -39,8 +42,8 @@ function MessageRow({
       <div className="min-w-0 flex-1">
         {!grouped && (
           <p className="flex items-baseline gap-2">
-            <span className="font-semibold" style={{ color: author.color }}>
-              {author.name}
+            <span className="font-semibold" style={{ color: author?.color }}>
+              {author?.name ?? '...'}
             </span>
             <time dateTime={new Date(message.ts).toISOString()} className="text-xs text-muted-foreground">
               {dateFmt.format(message.ts)} {timeFmt.format(message.ts)}
@@ -63,12 +66,18 @@ function MessageRow({
   )
 }
 
-function Composer({ placeholder, onSend }: { placeholder: string; onSend: (text: string) => void }) {
+function Composer({ placeholder, onSend }: { placeholder: string; onSend: (text: string) => Promise<void> }) {
   const [value, setValue] = useState('')
+  const [error, setError] = useState<string | null>(null)
   const submit = () => {
-    if (!value.trim()) return
-    onSend(value)
+    const text = value
+    if (!text.trim()) return
     setValue('')
+    setError(null)
+    onSend(text).catch((err) => {
+      setValue(text)
+      setError(authErrorMessage(err))
+    })
   }
   return (
     <form
@@ -78,10 +87,12 @@ function Composer({ placeholder, onSend }: { placeholder: string; onSend: (text:
         submit()
       }}
     >
+      {error && (
+        <p role="alert" className="mb-2 text-sm text-dnd">
+          {error}
+        </p>
+      )}
       <div className="flex items-end gap-2 rounded-lg bg-input px-3 py-2">
-        <button type="button" aria-label="Dosya ekle" className="p-1 text-muted-foreground hover:text-foreground">
-          <PlusCircle className="size-6" aria-hidden="true" />
-        </button>
         <label htmlFor="composer" className="sr-only">
           {placeholder}
         </label>
@@ -89,6 +100,7 @@ function Composer({ placeholder, onSend }: { placeholder: string; onSend: (text:
           id="composer"
           rows={1}
           value={value}
+          maxLength={2000}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -98,11 +110,8 @@ function Composer({ placeholder, onSend }: { placeholder: string; onSend: (text:
             }
           }}
           placeholder={placeholder}
-          className="max-h-40 min-h-8 flex-1 resize-none bg-transparent py-1 leading-relaxed outline-none placeholder:text-muted-foreground field-sizing-content"
+          className="max-h-40 min-h-8 flex-1 resize-none bg-transparent px-1 py-1 leading-relaxed outline-none placeholder:text-muted-foreground field-sizing-content"
         />
-        <button type="button" aria-label="Emoji" className="p-1 text-muted-foreground hover:text-foreground">
-          <Smile className="size-6" aria-hidden="true" />
-        </button>
         <button
           type="submit"
           aria-label="Gönder"
@@ -116,25 +125,18 @@ function Composer({ placeholder, onSend }: { placeholder: string; onSend: (text:
   )
 }
 
-export function ChatView({
-  conversationId,
-  title,
-  kind,
-}: {
-  conversationId: string
-  title: string
-  kind: 'channel' | 'dm'
-}) {
-  const { messages, typing, sendMessage, deleteMessage } = useChat()
-  const list = messages[conversationId] ?? []
-  const typingUser = typing[conversationId]
+export function ChatView({ conversation, title }: { conversation: Conversation; title: string }) {
+  const { me, sendMessage, deleteMessage } = useChat()
+  const { list, loaded } = useMessages(conversation)
+  const users = useUsers(list.map((m) => m.authorId))
   const endRef = useRef<HTMLDivElement>(null)
+  const isChannel = conversation.kind === 'channel'
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
-  }, [list.length, conversationId, typingUser])
+  }, [list.length])
 
-  const Icon = kind === 'channel' ? Hash : AtSign
+  const Icon = isChannel ? Hash : AtSign
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -144,15 +146,17 @@ export function ChatView({
             <span className="mb-3 flex size-16 items-center justify-center rounded-full bg-accent">
               <Icon className="size-9" aria-hidden="true" />
             </span>
-            <h2 className="text-balance text-3xl font-bold">
-              {kind === 'channel' ? `#${title} kanalına hoş geldin!` : title}
-            </h2>
+            <h2 className="text-balance text-3xl font-bold">{isChannel ? `#${title} kanalına hoş geldin!` : title}</h2>
             <p className="mt-1 text-muted-foreground">
-              {kind === 'channel'
-                ? `Bu, #${title} kanalının başlangıcı.`
-                : `${title} ile olan özel mesaj geçmişinin başlangıcı.`}
+              {isChannel ? `Bu, #${title} kanalının başlangıcı.` : `${title} ile olan özel mesaj geçmişinin başlangıcı.`}
             </p>
           </div>
+          {!loaded && (
+            <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              Mesajlar yükleniyor
+            </p>
+          )}
           <ul>
             {list.map((msg, i) => {
               const prev = list[i - 1]
@@ -161,8 +165,12 @@ export function ChatView({
                 <MessageRow
                   key={msg.id}
                   message={msg}
+                  author={users[msg.authorId]}
                   grouped={grouped}
-                  onDelete={() => deleteMessage(conversationId, msg.id)}
+                  mine={msg.authorId === me.id}
+                  onDelete={() => {
+                    deleteMessage(conversation, msg.id).catch(() => {})
+                  }}
                 />
               )
             })}
@@ -170,21 +178,9 @@ export function ChatView({
           <div ref={endRef} />
         </div>
       </div>
-      <p className="h-5 px-4 text-xs text-muted-foreground" aria-live="polite">
-        {typingUser && (
-          <>
-            <span className="font-semibold text-foreground">{users[typingUser].name}</span> yazıyor
-            <span className="ml-1 inline-flex gap-0.5 align-middle" aria-hidden="true">
-              <span className="size-1 animate-bounce rounded-full bg-muted-foreground" />
-              <span className="size-1 animate-bounce rounded-full bg-muted-foreground [animation-delay:150ms]" />
-              <span className="size-1 animate-bounce rounded-full bg-muted-foreground [animation-delay:300ms]" />
-            </span>
-          </>
-        )}
-      </p>
       <Composer
-        placeholder={kind === 'channel' ? `#${title} kanalına mesaj gönder` : `@${title} kullanıcısına mesaj gönder`}
-        onSend={(text) => sendMessage(conversationId, text)}
+        placeholder={isChannel ? `#${title} kanalına mesaj gönder` : `@${title} kullanıcısına mesaj gönder`}
+        onSend={(text) => sendMessage(conversation, text)}
       />
     </div>
   )

@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { statusLabel, type User } from '@/lib/data'
+import { statusLabel, type UserProfile } from '@/lib/types'
 
 const statusColor = {
   online: 'bg-online',
@@ -14,7 +14,7 @@ export function UserAvatar({
   showStatus = true,
   ringClass = 'ring-sidebar',
 }: {
-  user: User
+  user?: UserProfile
   size?: 'sm' | 'md' | 'lg' | 'xl'
   showStatus?: boolean
   ringClass?: string
@@ -26,21 +26,22 @@ export function UserAvatar({
     xl: 'size-20 text-2xl',
   }[size]
   const dot = size === 'xl' ? 'size-5 ring-4' : 'size-3.5 ring-[3px]'
+  const status = user?.status ?? 'offline'
 
   return (
     <span className="relative inline-flex shrink-0">
       <span
-        className={cn('flex items-center justify-center rounded-full font-semibold text-white', dims)}
-        style={{ backgroundColor: user.color }}
+        className={cn('flex items-center justify-center rounded-full font-semibold text-white', dims, !user && 'bg-muted')}
+        style={user ? { backgroundColor: user.color } : undefined}
         aria-hidden="true"
       >
-        {user.name.charAt(0).toLocaleUpperCase('tr-TR')}
+        {user ? user.name.charAt(0).toLocaleUpperCase('tr-TR') : ''}
       </span>
       {showStatus && (
         <span
-          className={cn('absolute -bottom-0.5 -right-0.5 rounded-full', dot, ringClass, statusColor[user.status])}
+          className={cn('absolute -bottom-0.5 -right-0.5 rounded-full', dot, ringClass, statusColor[status])}
           role="img"
-          aria-label={statusLabel[user.status]}
+          aria-label={statusLabel[status]}
         />
       )}
     </span>

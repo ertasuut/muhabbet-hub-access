@@ -1,40 +1,130 @@
 'use client'
 
-import { ChevronDown, Hash, Headphones, HeadphoneOff, Mic, MicOff, PhoneOff, Settings, Signal, Users, Volume2 } from 'lucide-react'
+import { useState } from 'react'
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Hash,
+  Headphones,
+  HeadphoneOff,
+  LogOut,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Plus,
+  Settings,
+  Signal,
+  Users,
+  Volume2,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { directMessages, ME_ID, servers, users } from '@/lib/data'
-import { useChat } from './store'
+import { statusLabel, type Status } from '@/lib/types'
+import { useAuth } from '@/components/auth/auth-provider'
+import { dmPartner, useChat, useUsers } from './store'
 import { UserAvatar } from './user-avatar'
+import { FormDialog } from './form-dialog'
+
+function ServerMenu({ serverId }: { serverId: string }) {
+  const { servers, me, createChannel } = useChat()
+  const server = servers.find((s) => s.id === serverId)
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [dialog, setDialog] = useState(false)
+  if (!server) return <header className="h-12 shrink-0 border-b border-border" />
+  const isOwner = server.ownerId === me.id
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex h-12 w-full shrink-0 items-center justify-between border-b border-border px-4 shadow-sm hover:bg-accent/40"
+      >
+        <h2 className="truncate font-bold">{server.name}</h2>
+        <ChevronDown className={cn('size-4 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="absolute inset-x-2 top-14 z-20 flex flex-col gap-0.5 rounded-lg border border-border bg-rail p-1.5 shadow-xl">
+          <button
+            type="button"
+            onClick={async () => {
+              await navigator.clipboard?.writeText(server.id).catch(() => {})
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }}
+            className="flex items-center justify-between rounded-md px-2 py-2 text-left text-sm text-primary hover:bg-primary hover:text-primary-foreground"
+          >
+            <span className="min-w-0">
+              <span className="block font-medium">{copied ? 'Kopyalandı' : 'Davet kodunu kopyala'}</span>
+              <span className="block truncate font-mono text-xs opacity-70">{server.id}</span>
+            </span>
+            {copied ? <Check className="size-4 shrink-0" aria-hidden="true" /> : <Copy className="size-4 shrink-0" aria-hidden="true" />}
+          </button>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                setDialog(true)
+              }}
+              className="flex items-center justify-between rounded-md px-2 py-2 text-left text-sm font-medium hover:bg-accent"
+            >
+              Kanal oluştur
+              <Plus className="size-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+      <FormDialog
+        open={dialog}
+        onClose={() => setDialog(false)}
+        title="Kanal oluştur"
+        fields={[
+          {
+            name: 'type',
+            label: 'Kanal türü',
+            defaultValue: 'text',
+            options: [
+              { value: 'text', label: 'Metin kanalı' },
+              { value: 'voice', label: 'Sesli oda' },
+            ],
+          },
+          { name: 'name', label: 'Kanal adı', placeholder: 'yeni-kanal' },
+        ]}
+        submitLabel="Oluştur"
+        onSubmit={({ name, type }) => createChannel(server.id, name, type === 'voice' ? 'voice' : 'text')}
+      />
+    </div>
+  )
+}
 
 function ServerChannels({ serverId }: { serverId: string }) {
-  const { view, openChannel, voice, joinVoice } = useChat()
-  const server = servers.find((s) => s.id === serverId)!
-  const categories = [...new Set(server.channels.map((c) => c.category))]
+  const { me, view, servers, channels, openChannel, voice, joinVoice } = useChat()
+  const server = servers.find((s) => s.id === serverId)
+  const users = useUsers(channels.flatMap((c) => c.voiceMembers))
+  const categories = [...new Set(channels.map((c) => c.category))]
 
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4 shadow-sm">
-        <h2 className="truncate font-bold">{server.name}</h2>
-        <ChevronDown className="size-4 text-muted-foreground" aria-hidden="true" />
-      </header>
+      <ServerMenu serverId={serverId} />
       <div className="flex-1 overflow-y-auto px-2 py-3">
         {categories.map((category) => (
           <section key={category} className="mb-4" aria-label={category}>
             <h3 className="mb-1 px-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{category}</h3>
             <ul className="flex flex-col gap-0.5">
-              {server.channels
+              {channels
                 .filter((c) => c.category === category)
                 .map((channel) => {
-                  const active = view.kind === 'channel' && view.channelId === channel.id && view.serverId === serverId
+                  const active = view.kind === 'channel' && view.channelId === channel.id
                   const Icon = channel.type === 'text' ? Hash : Volume2
-                  const inVoice = voice?.serverId === serverId && voice.channelId === channel.id
-                  const occupants = [...(channel.voiceMembers ?? []), ...(inVoice ? [ME_ID] : [])]
                   return (
                     <li key={channel.id}>
                       <button
                         type="button"
                         onClick={() => {
-                          if (channel.type === 'voice') joinVoice(serverId, channel.id)
+                          if (channel.type === 'voice' && server) joinVoice(server, channel).catch(() => {})
                           openChannel(serverId, channel.id)
                         }}
                         aria-current={active ? 'page' : undefined}
@@ -46,13 +136,15 @@ function ServerChannels({ serverId }: { serverId: string }) {
                         <Icon className="size-5 shrink-0 opacity-70" aria-hidden="true" />
                         <span className="truncate font-medium">{channel.name}</span>
                       </button>
-                      {channel.type === 'voice' && occupants.length > 0 && (
+                      {channel.type === 'voice' && channel.voiceMembers.length > 0 && (
                         <ul className="ml-7 mt-0.5 flex flex-col gap-0.5 pb-1" aria-label={`${channel.name} odasındakiler`}>
-                          {occupants.map((uid) => (
+                          {channel.voiceMembers.map((uid) => (
                             <li key={uid} className="flex items-center gap-2 rounded px-2 py-1 text-sm text-muted-foreground">
                               <UserAvatar user={users[uid]} size="sm" showStatus={false} />
-                              <span className="truncate">{users[uid].name}</span>
-                              {uid === ME_ID && voice?.muted && <MicOff className="ml-auto size-3.5" aria-label="Sessizde" />}
+                              <span className="truncate">{users[uid]?.name ?? '...'}</span>
+                              {voice?.channelId === channel.id && uid === me.id && voice.muted && (
+                                <MicOff className="ml-auto size-3.5" aria-label="Sessizde" />
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -69,11 +161,20 @@ function ServerChannels({ serverId }: { serverId: string }) {
 }
 
 function DirectMessageList() {
-  const { view, openHome, openDm } = useChat()
+  const { me, view, dms, openHome, openDm, startDm } = useChat()
+  const users = useUsers(dms.map((d) => dmPartner(d, me.id)))
+  const [dialog, setDialog] = useState(false)
+
   return (
     <>
       <div className="flex h-12 shrink-0 items-center border-b border-border px-2.5 shadow-sm">
-        <span className="w-full rounded-md bg-rail px-2 py-1.5 text-sm text-muted-foreground">Sohbet bul ya da başlat</span>
+        <button
+          type="button"
+          onClick={() => setDialog(true)}
+          className="w-full rounded-md bg-rail px-2 py-1.5 text-left text-sm text-muted-foreground hover:text-foreground"
+        >
+          Sohbet bul ya da başlat
+        </button>
       </div>
       <div className="flex-1 overflow-y-auto px-2 py-3">
         <button
@@ -88,10 +189,21 @@ function DirectMessageList() {
           <Users className="size-5" aria-hidden="true" />
           Arkadaşlar
         </button>
-        <h3 className="mb-1 px-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Özel Mesajlar</h3>
+        <div className="mb-1 flex items-center justify-between px-2">
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Özel Mesajlar</h3>
+          <button
+            type="button"
+            onClick={() => setDialog(true)}
+            aria-label="Yeni özel mesaj"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        {dms.length === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">Henüz özel mesajın yok.</p>}
         <ul className="flex flex-col gap-0.5">
-          {directMessages.map((dm) => {
-            const user = users[dm.userId]
+          {dms.map((dm) => {
+            const user = users[dmPartner(dm, me.id)]
             const active = view.kind === 'dm' && view.dmId === dm.id
             return (
               <li key={dm.id}>
@@ -106,8 +218,8 @@ function DirectMessageList() {
                 >
                   <UserAvatar user={user} size="sm" />
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{user.name}</span>
-                    {user.activity && <span className="block truncate text-xs text-muted-foreground">{user.activity}</span>}
+                    <span className="block truncate font-medium">{user?.name ?? '...'}</span>
+                    {user?.activity && <span className="block truncate text-xs text-muted-foreground">{user.activity}</span>}
                   </span>
                 </button>
               </li>
@@ -115,6 +227,15 @@ function DirectMessageList() {
           })}
         </ul>
       </div>
+      <FormDialog
+        open={dialog}
+        onClose={() => setDialog(false)}
+        title="Sohbet başlat"
+        description="Arkadaşının kullanıcı adını yazarak özel mesaj başlat."
+        fields={[{ name: 'handle', label: 'Kullanıcı adı', placeholder: '@kullaniciadi' }]}
+        submitLabel="Mesaj gönder"
+        onSubmit={({ handle }) => startDm(handle)}
+      />
     </>
   )
 }
@@ -122,17 +243,15 @@ function DirectMessageList() {
 function VoiceStatusBar() {
   const { voice, leaveVoice, openChannel } = useChat()
   if (!voice) return null
-  const server = servers.find((s) => s.id === voice.serverId)!
-  const channel = server.channels.find((c) => c.id === voice.channelId)!
   return (
     <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-      <button type="button" onClick={() => openChannel(server.id, channel.id)} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={() => openChannel(voice.serverId, voice.channelId)} className="min-w-0 flex-1 text-left">
         <span className="flex items-center gap-1.5 text-sm font-semibold text-online">
           <Signal className="size-4" aria-hidden="true" />
           Sese bağlanıldı
         </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {channel.name} / {server.name}
+          {voice.channelName} / {voice.serverName}
         </span>
       </button>
       <button
@@ -147,13 +266,46 @@ function VoiceStatusBar() {
   )
 }
 
+const statuses: Status[] = ['online', 'idle', 'dnd', 'offline']
+const statusDot: Record<Status, string> = { online: 'bg-online', idle: 'bg-idle', dnd: 'bg-dnd', offline: 'bg-offline' }
+
 function UserPanel() {
-  const { voice, toggleVoice } = useChat()
-  const me = users[ME_ID]
+  const { me, voice, toggleVoice } = useChat()
+  const { setStatus, signOut } = useAuth()
+  const [menuOpen, setMenuOpen] = useState(false)
   const muted = voice?.muted ?? false
   const deafened = voice?.deafened ?? false
   return (
-    <div className="bg-panel">
+    <div className="relative bg-panel">
+      {menuOpen && (
+        <div className="absolute inset-x-2 bottom-full z-20 mb-2 flex flex-col gap-0.5 rounded-lg border border-border bg-rail p-1.5 shadow-xl">
+          <p className="px-2 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Durum</p>
+          {statuses.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => {
+                setStatus(s).catch(() => {})
+                setMenuOpen(false)
+              }}
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+            >
+              <span className={cn('size-2.5 rounded-full', statusDot[s])} aria-hidden="true" />
+              {statusLabel[s]}
+              {me.status === s && <Check className="ml-auto size-4" aria-hidden="true" />}
+            </button>
+          ))}
+          <div className="my-1 h-px bg-border" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => signOut()}
+            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-dnd hover:bg-dnd hover:text-white"
+          >
+            <LogOut className="size-4" aria-hidden="true" />
+            Çıkış yap
+          </button>
+        </div>
+      )}
       <VoiceStatusBar />
       <div className="flex items-center gap-2 px-2 py-2">
         <UserAvatar user={me} size="sm" ringClass="ring-panel" />
@@ -164,22 +316,30 @@ function UserPanel() {
         <button
           type="button"
           onClick={() => toggleVoice('muted')}
+          disabled={!voice}
           aria-label={muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'}
           aria-pressed={muted}
-          className={cn('rounded-md p-1.5 hover:bg-accent', muted ? 'text-dnd' : 'text-muted-foreground')}
+          className={cn('rounded-md p-1.5 hover:bg-accent disabled:opacity-40', muted ? 'text-dnd' : 'text-muted-foreground')}
         >
           {muted ? <MicOff className="size-5" aria-hidden="true" /> : <Mic className="size-5" aria-hidden="true" />}
         </button>
         <button
           type="button"
           onClick={() => toggleVoice('deafened')}
+          disabled={!voice}
           aria-label={deafened ? 'Sesi aç' : 'Sağırlaştır'}
           aria-pressed={deafened}
-          className={cn('rounded-md p-1.5 hover:bg-accent', deafened ? 'text-dnd' : 'text-muted-foreground')}
+          className={cn('rounded-md p-1.5 hover:bg-accent disabled:opacity-40', deafened ? 'text-dnd' : 'text-muted-foreground')}
         >
           {deafened ? <HeadphoneOff className="size-5" aria-hidden="true" /> : <Headphones className="size-5" aria-hidden="true" />}
         </button>
-        <button type="button" aria-label="Kullanıcı ayarları" className="rounded-md p-1.5 text-muted-foreground hover:bg-accent">
+        <button
+          type="button"
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-expanded={menuOpen}
+          aria-label="Kullanıcı ayarları"
+          className="rounded-md p-1.5 text-muted-foreground hover:bg-accent"
+        >
           <Settings className="size-5" aria-hidden="true" />
         </button>
       </div>

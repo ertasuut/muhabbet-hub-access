@@ -1,9 +1,10 @@
 'use client'
 
+import { useState } from 'react'
 import { Compass, MessageCircle, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { servers } from '@/lib/data'
 import { useChat } from './store'
+import { FormDialog } from './form-dialog'
 
 function RailButton({
   active,
@@ -48,7 +49,8 @@ function RailButton({
 }
 
 export function ServerRail() {
-  const { view, openHome, openServer } = useChat()
+  const { view, servers, openHome, openServer, createServer, joinServer } = useChat()
+  const [dialog, setDialog] = useState<'create' | 'join' | null>(null)
 
   return (
     <nav aria-label="Sunucular" className="flex w-[72px] shrink-0 flex-col items-center gap-2 overflow-y-auto bg-rail py-3">
@@ -67,12 +69,31 @@ export function ServerRail() {
           {server.short}
         </RailButton>
       ))}
-      <RailButton label="Sunucu ekle" color="#16a34a">
+      <RailButton label="Sunucu oluştur" color="#16a34a" onClick={() => setDialog('create')}>
         <Plus className="size-6" aria-hidden="true" />
       </RailButton>
-      <RailButton label="Sunucuları keşfet" color="#16a34a">
+      <RailButton label="Davet koduyla katıl" color="#16a34a" onClick={() => setDialog('join')}>
         <Compass className="size-6" aria-hidden="true" />
       </RailButton>
+
+      <FormDialog
+        open={dialog === 'create'}
+        onClose={() => setDialog(null)}
+        title="Sunucunu oluştur"
+        description="Arkadaşlarınla buluşacağın yeni bir köşe aç. #genel ve Salon kanalları otomatik eklenir."
+        fields={[{ name: 'name', label: 'Sunucu adı', placeholder: 'Çay Ocağı' }]}
+        submitLabel="Oluştur"
+        onSubmit={({ name }) => createServer(name)}
+      />
+      <FormDialog
+        open={dialog === 'join'}
+        onClose={() => setDialog(null)}
+        title="Bir sunucuya katıl"
+        description="Arkadaşından aldığın davet kodunu yapıştır."
+        fields={[{ name: 'code', label: 'Davet kodu', placeholder: 'ör. 8fK2mQ...' }]}
+        submitLabel="Katıl"
+        onSubmit={({ code }) => joinServer(code)}
+      />
     </nav>
   )
 }

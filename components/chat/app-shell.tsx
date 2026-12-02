@@ -1,9 +1,13 @@
 'use client'
 
-import { AtSign, Hash, Menu, Users, Volume2, X } from 'lucide-react'
+import { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+import { AtSign, Hash, Loader2, Menu, Users, Volume2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { directMessages, servers, users } from '@/lib/data'
-import { ChatProvider, useChat } from './store'
+import { firebaseConfigured } from '@/lib/firebase'
+import { useAuth } from '@/components/auth/auth-provider'
+import { SetupNotice } from '@/components/auth/setup-notice'
+import { ChatProvider, dmPartner, useChat, useUsers } from './store'
 import { ServerRail } from './server-rail'
 import { ChannelSidebar } from './channel-sidebar'
 import { ChatView } from './chat-view'
@@ -59,8 +63,42 @@ function MainHeader({
   )
 }
 
+function Placeholder({ text }: { text: string }) {
+  return (
+    <main className="flex min-w-0 flex-1 flex-col bg-background">
+      <MainHeader icon={Hash} title="" />
+      <p className="flex flex-1 items-center justify-center gap-2 text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        {text}
+      </p>
+    </main>
+  )
+}
+
+function DmContent({ dmId }: { dmId: string }) {
+  const { me, dms } = useChat()
+  const dm = dms.find((d) => d.id === dmId)
+  const partnerId = dm ? dmPartner(dm, me.id) : dmId.split('_').find((id) => id !== me.id) ?? ''
+  const users = useUsers([partnerId])
+  const user = users[partnerId]
+  if (!user) return <Placeholder text="Sohbet yükleniyor" />
+  return (
+    <main className="flex min-w-0 flex-1 flex-col bg-background">
+      <MainHeader icon={AtSign} title={user.name} subtitle={user.activity} />
+      <ChatView key={dmId} conversation={{ kind: 'dm', dmId }} title={user.name} />
+    </main>
+  )
+}
+
 function MainContent() {
-  const { view, showMembers } = useChat()
+  const { view, servers, serversLoaded, channels, showMembers, openHome } = useChat()
+
+  useEffect(() => {
+    if (view.kind === 'channel' && serversLoaded && !servers.some((s) => s.id === view.serverId)) {
+      const t = setTimeout(openHome, 4000)
+      return () => clearTimeout(t)
+    }
+  }, [view, servers, serversLoaded, openHome])
 
   if (view.kind === 'home') {
     return (
@@ -71,19 +109,11 @@ function MainContent() {
     )
   }
 
-  if (view.kind === 'dm') {
-    const dm = directMessages.find((d) => d.id === view.dmId)!
-    const user = users[dm.userId]
-    return (
-      <main className="flex min-w-0 flex-1 flex-col bg-background">
-        <MainHeader icon={AtSign} title={user.name} subtitle={user.activity} />
-        <ChatView key={dm.id} conversationId={dm.id} title={user.name} kind="dm" />
-      </main>
-    )
-  }
+  if (view.kind === 'dm') return <DmContent dmId={view.dmId} />
 
-  const server = servers.find((s) => s.id === view.serverId)!
-  const channel = server.channels.find((c) => c.id === view.channelId)!
+  const server = servers.find((s) => s.id === view.serverId)
+  const channel = channels.find((c) => c.id === view.channelId)
+  if (!server || !channel) return <Placeholder text="Kanal yükleniyor" />
 
   return (
     <>
@@ -97,15 +127,14 @@ function MainContent() {
         {channel.type === 'text' ? (
           <ChatView
             key={`${server.id}/${channel.id}`}
-            conversationId={`${server.id}/${channel.id}`}
+            conversation={{ kind: 'channel', serverId: server.id, channelId: channel.id }}
             title={channel.name}
-            kind="channel"
           />
         ) : (
-          <VoiceRoom serverId={server.id} channel={channel} />
+          <VoiceRoom server={server} channel={channel} />
         )}
       </main>
-      {channel.type === 'text' && showMembers && <MemberList memberIds={server.members} />}
+      {channel.type === 'text' && showMembers && <MemberList server={server} />}
     </>
   )
 }
@@ -146,9 +175,29 @@ function Shell() {
   )
 }
 
-export function AppShell() {
+function FullScreenLoader({ text }: { text: string }) {
   return (
-    <ChatProvider>
+    <div className="flex h-dvh items-center justify-center gap-2 bg-background text-muted-foreground">
+      <Loader2 className="size-5 animate-spin" aria-hidden="true" />
+      {text}
+    </div>
+  )
+}
+
+export function AppShell() {
+  const { user, profile, loading } = useAuth()
+  const router = useRouter()
+
+  useEffect(() => {
+    if (firebaseConfigured && !loading && !user) router.replace('/login')
+  }, [loading, user, router])
+
+  if (!firebaseConfigured) return <SetupNotice />
+  if (loading || !user) return <FullScreenLoader text="Muhabbet açılıyor" />
+  if (!profile) return <FullScreenLoader text="Profilin hazırlanıyor" />
+
+  return (
+    <ChatProvider key={profile.id}>
       <Shell />
     </ChatProvider>
   )
